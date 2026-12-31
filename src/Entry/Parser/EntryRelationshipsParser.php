@@ -25,7 +25,7 @@ class EntryRelationshipsParser
 
         /* @var AssignmentInterface $assignment */
         foreach ($stream->getRelationshipAssignments() as $assignment) {
-            $relationships[] = "'{$assignment->getFieldSlug()}'";
+            $relationships[] = var_export((string) $assignment->getFieldSlug(), true);
         }
 
         return "[" . implode(', ', $relationships) . "]";

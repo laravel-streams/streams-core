@@ -20,6 +20,6 @@ class EntryTableParser
      */
     public function parse(StreamInterface $stream)
     {
-        return $stream->getEntryTableName();
+        return addcslashes((string) $stream->getEntryTableName(), "\\'");
     }
 }

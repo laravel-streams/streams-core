@@ -28,7 +28,7 @@ class EntryDatesParser
 
         /* @var AssignmentInterface $assignment */
         foreach ($stream->getDateAssignments() as $assignment) {
-            $dates[] = "'{$assignment->getFieldSlug()}'";
+            $dates[] = var_export((string) $assignment->getFieldSlug(), true);
         }
 
         if ($stream->isTrashable()) {

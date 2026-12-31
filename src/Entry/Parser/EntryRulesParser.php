@@ -53,12 +53,10 @@ class EntryRulesParser
         }
 
         if (is_array($rules)) {
-            $rules = implode('|', array_filter($rules));
+            $rules     = var_export(implode('|', array_filter($rules)), true);
+            $fieldSlug = var_export((string) $assignment->getFieldSlug(), true);
 
-            $rules = addcslashes($rules, "'");
-            $fieldSlug = addcslashes($assignment->getFieldSlug(), "'");
-
-            $string .= "\n        '{$fieldSlug}' => '{$rules}',";
+            $string .= "\n        {$fieldSlug} => {$rules},";
         }
     }
 }

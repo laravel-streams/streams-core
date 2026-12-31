@@ -35,6 +35,44 @@ class EntryStreamParser
     }
 
     /**
+     * Export a value as a safe PHP string literal.
+     *
+     * @param  mixed $value
+     * @return string
+     */
+    protected function exportString($value)
+    {
+        return var_export((string) $value, true);
+    }
+
+    /**
+     * Export an attribute value as a safe PHP scalar literal.
+     *
+     * @param  mixed $value
+     * @return string
+     */
+    protected function exportValue($value)
+    {
+        if (is_array($value)) {
+            $value = serialize($value);
+        }
+
+        if (is_object($value)) {
+            $value = (string) $value;
+        }
+
+        if (is_int($value) || (is_float($value) && is_finite($value))) {
+            return var_export($value, true);
+        }
+
+        if (is_string($value) && preg_match('/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/', $value)) {
+            return $value;
+        }
+
+        return var_export((string) $value, true);
+    }
+
+    /**
      * Parse the stream.
      *
      * @param StreamInterface $stream
@@ -43,10 +81,10 @@ class EntryStreamParser
     protected function parseStream(StreamInterface $stream, &$string)
     {
         foreach ($stream->getAttributes() as $key => $value) {
-            $key = addcslashes($key, "'");
-            $value = addcslashes($value, "'");
+            $exportedKey   = $this->exportString($key);
+            $exportedValue = $this->exportString($value);
 
-            $string .= "\n'{$key}' => '{$value}',";
+            $string .= "\n{$exportedKey} => {$exportedValue},";
         }
     }
 
@@ -78,25 +116,11 @@ class EntryStreamParser
         $string .= "\n[";
 
         foreach ($assignment->getAttributes() as $key => $value) {
-            $value = $assignment->getAttribute($key);
-            $key = addcslashes($key, "'");
+            $value         = $assignment->getAttribute($key);
+            $exportedKey   = $this->exportString($key);
+            $exportedValue = $this->exportValue($value);
 
-            // Serialize arrays.
-            if (is_array($value)) {
-                $value = serialize($value);
-            }
-
-            // Cast objects to strings.
-            if(is_object($value)){
-                $value = (string)$value;
-            }
-
-            // Quote and escape non numeric values.
-            if(!is_numeric($value)){
-                $value = "'" . addcslashes($value, "'") . "'";
-            }
-
-            $string .= "\n'{$key}' => {$value},";
+            $string .= "\n{$exportedKey} => {$exportedValue},";
         }
 
         // Parse this assignment field.
@@ -125,10 +149,10 @@ class EntryStreamParser
                 $value = serialize($value);
             }
 
-            $key = addcslashes($key, "'");
-            $value = addcslashes($value, "'");
+            $exportedKey   = $this->exportString($key);
+            $exportedValue = $this->exportString($value);
 
-            $string .= "\n'{$key}' => '{$value}',";
+            $string .= "\n{$exportedKey} => {$exportedValue},";
         }
 
         // Parse field translations.
@@ -165,25 +189,11 @@ class EntryStreamParser
         $string .= "\n[";
 
         foreach ($translation->getAttributes() as $key => $value) {
-            $value = $translation->getAttribute($key);
-            $key = addcslashes($key, "'");
+            $value         = $translation->getAttribute($key);
+            $exportedKey   = $this->exportString($key);
+            $exportedValue = $this->exportValue($value);
 
-            // Serialize arrays.
-            if (is_array($value)) {
-                $value = serialize($value);
-            }
-
-            // Cast objects to strings.
-            if(is_object($value)){
-                $value = (string)$value;
-            }
-
-            // Quote and escape non numeric values.
-            if(!is_numeric($value)){
-                $value = "'" . addcslashes($value, "'") . "'";
-            }
-
-            $string .= "\n'{$key}' => {$value},";
+            $string .= "\n{$exportedKey} => {$exportedValue},";
         }
 
         $string .= "\n],";

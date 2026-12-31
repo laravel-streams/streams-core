@@ -30,6 +30,13 @@ class EntryTranslatedAttributesParser
             return null;
         }
 
-        return 'protected $translatedAttributes = [\'' . implode('\', \'', $assignments->fieldSlugs()) . '\'];';
+        $slugs = array_map(
+            function ($slug) {
+                return var_export((string) $slug, true);
+            },
+            $assignments->fieldSlugs()
+        );
+
+        return 'protected $translatedAttributes = [' . implode(', ', $slugs) . '];';
     }
 }

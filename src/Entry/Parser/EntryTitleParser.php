@@ -20,6 +20,6 @@ class EntryTitleParser
      */
     public function parse(StreamInterface $stream)
     {
-        return $stream->getTitleColumn();
+        return addcslashes((string) $stream->getTitleColumn(), "\\'");
     }
 }
