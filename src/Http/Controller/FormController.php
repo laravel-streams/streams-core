@@ -2,6 +2,7 @@
 
 use Illuminate\Session\Store;
 use Illuminate\Routing\Redirector;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Contracts\Cache\Repository;
 use Anomaly\Streams\Platform\Ui\Form\Command\GetFormCriteria;
@@ -33,9 +34,9 @@ class FormController extends PublicController
 
             $this->messages->error('streams::message.form_expired');
 
-            foreach ($this->request->except('_token') as $key => $value) {
-                $session->flash($key, $value);
-            }
+            // Flash old input into the isolated `_old_input` bucket rather than
+            // flashing arbitrary request keys into the root session namespace.
+            $session->flashInput(Arr::except($this->request->input(), ['_token', '_method']));
 
             return $redirect->back();
         }
