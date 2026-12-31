@@ -886,6 +886,17 @@ class Image
             $this->setExtension(pathinfo($image, PATHINFO_EXTENSION));
         }
 
+        // Reject local filesystem paths outside registered image roots.
+        if (
+            is_string($image)
+            && $image !== ''
+            && !preg_match('#^(?:https?:)?//#i', $image)
+            && !str_is('*://*', $image)
+            && !$this->paths->isAllowedPath($image)
+        ) {
+            throw new \InvalidArgumentException("Image [{$image}] is outside allowed image directories.");
+        }
+
         if (is_string($image) && str_is('*://*', $image) && !starts_with($image, ['http', 'https'])) {
             $this->setOriginal(basename($image));
             $this->setExtension(pathinfo($image, PATHINFO_EXTENSION));
@@ -972,6 +983,10 @@ class Image
         }
 
         if (is_string($this->image) && file_exists($this->image)) {
+            if (!$this->paths->isAllowedPath($this->image)) {
+                throw new \InvalidArgumentException("Image [{$this->image}] is outside allowed image directories.");
+            }
+
             return $this->manager->make($this->image);
         }
 
@@ -993,20 +1008,71 @@ class Image
             return app('filesystem')->disk($this->image->getDiskSlug())->read($this->image->path());
         }
 
-        if (is_string($this->image) && str_is('*://*', $this->image))
-        {
+        if (is_string($this->image) && str_is('*://*', $this->image)) {
             list($disk, $path) = explode('://', $this->image, 2);
 
-            if (!starts_with($this->image, ['http', '//'])) {
+            if (!preg_match('#^(?:https?:)?//#i', $this->image)) {
                 return app('filesystem')->disk($disk)->read($path);
             }
         }
 
-        if (is_string($this->image) && (file_exists($this->image) || starts_with($this->image, ['http', '//']))) {
-            return file_get_contents($this->image);
+        if (is_string($this->image) && preg_match('#^(?:https?:)?//#i', $this->image)) {
+            $url   = strpos($this->image, '//') === 0 ? 'https:' . $this->image : $this->image;
+            $parts = parse_url($url);
+            $host  = isset($parts['host']) ? trim($parts['host'], '[]') : '';
+
+            if (!$host) {
+                throw new \InvalidArgumentException('Invalid remote image URL.');
+            }
+
+            if (filter_var($host, FILTER_VALIDATE_IP)) {
+                $ips = [$host];
+            } else {
+                $ips = gethostbynamel($host) ?: [];
+                $aaaa = @dns_get_record($host, DNS_AAAA) ?: [];
+                foreach ($aaaa as $record) {
+                    if (!empty($record['ipv6'])) {
+                        $ips[] = $record['ipv6'];
+                    }
+                }
+            }
+
+            if (empty($ips)) {
+                throw new \InvalidArgumentException('Unable to resolve remote image host.');
+            }
+
+            foreach ($ips as $ip) {
+                $checkIp = $ip;
+                if (stripos($checkIp, '::ffff:') === 0) {
+                    $mapped = substr($checkIp, 7);
+                    if (filter_var($mapped, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                        $checkIp = $mapped;
+                    }
+                }
+                if (!filter_var($checkIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                    throw new \InvalidArgumentException("Remote image host [{$host}] resolves to a restricted IP.");
+                }
+            }
+
+            $context = stream_context_create([
+                'http' => [
+                    'follow_location' => 0,
+                    'timeout'         => 10,
+                ],
+                'ssl'  => [
+                    'verify_peer'      => true,
+                    'verify_peer_name' => true,
+                ],
+            ]);
+
+            return file_get_contents($url, false, $context);
         }
 
         if (is_string($this->image) && file_exists($this->image)) {
+            if (!$this->paths->isAllowedPath($this->image)) {
+                throw new \InvalidArgumentException("Image [{$this->image}] is outside allowed image directories.");
+            }
+
             return file_get_contents($this->image);
         }
 
@@ -1016,10 +1082,6 @@ class Image
 
         if ($this->image instanceof Image) {
             return $this->image->encode();
-        }
-
-        if (is_string($this->image) && file_exists($this->image)) {
-            return file_get_contents($this->image);
         }
 
         return null;
@@ -1421,6 +1483,6 @@ class Image
             return $this;
         }
 
-        return call_user_func_array([$this, $name], $arguments);
+        throw new \BadMethodCallException('Method [' . $name . '] is not publicly accessible.');
     }
 }

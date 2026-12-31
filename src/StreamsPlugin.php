@@ -76,6 +76,117 @@ class StreamsPlugin extends Plugin
         return false;
     }
 
+    /**
+     * Return whether a configuration key should be hidden from Twig templates.
+     *
+     * @param  mixed $key
+     * @return bool
+     */
+    protected static function isRestrictedConfigKey($key)
+    {
+        if (!is_string($key) || trim($key) === '') {
+            return true;
+        }
+
+        $normalized = strtolower(trim($key));
+
+        $restrictedPrefixes = [
+            'app.key',
+            'app.previous_keys',
+            'database',
+            'mail',
+            'services',
+            'broadcasting',
+            'queue',
+            'filesystems',
+            'auth',
+            'session',
+            'hashing',
+            'logging',
+            'sanctum',
+            'cache.stores',
+            'ignition',
+            'flare',
+            'sentry',
+            'telescope',
+            'horizon',
+        ];
+
+        foreach ($restrictedPrefixes as $prefix) {
+            if ($normalized === $prefix || strpos($normalized, $prefix . '.') === 0) {
+                return true;
+            }
+        }
+
+        $segments = preg_split('/[.:\/]+/', $normalized);
+
+        foreach ($segments as $segment) {
+            if (preg_match('/^(?:key|previous_keys|secret|password|passwd|token|credential|credentials|private|dsn|cookie|cipher|encryption|webhook)$|(?:^|_)(?:key|secret|password|passwd|token|private|credential|credentials|dsn)(?:$|_)/', $segment)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Recursively strip sensitive entries when a config array is returned to Twig.
+     *
+     * @param  mixed $value
+     * @return mixed
+     */
+    protected static function sanitizeConfigValue($value)
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+
+        $sanitized = [];
+
+        foreach ($value as $k => $v) {
+            if (is_string($k) && static::isRestrictedConfigKey($k)) {
+                continue;
+            }
+
+            $sanitized[$k] = static::sanitizeConfigValue($v);
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Return whether a session key should be hidden from Twig templates.
+     *
+     * @param  mixed $key
+     * @return bool
+     */
+    protected static function isRestrictedSessionKey($key)
+    {
+        if (!is_string($key) || trim($key) === '') {
+            return true;
+        }
+
+        $normalized = strtolower(trim($key));
+
+        $restrictedPrefixes = [
+            '_token',
+            '_flash',
+            '_previous',
+            'login_',
+            'password_hash_',
+            'users.two_factor',
+            'anomaly.module.installer::',
+        ];
+
+        foreach ($restrictedPrefixes as $prefix) {
+            if ($normalized === $prefix || strpos($normalized, $prefix) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
 
     /**
      * Get the plugin functions.
@@ -478,9 +589,33 @@ class StreamsPlugin extends Plugin
             new TwigFunction(
                 'asset_*',
                 function ($name) {
+
+                    if (!in_array(camel_case($name), [
+                        'add',
+                        'inline',
+                        'inlines',
+                        'url',
+                        'urls',
+                        'path',
+                        'paths',
+                        'asset',
+                        'script',
+                        'scripts',
+                        'style',
+                        'styles',
+                    ])) {
+                        throw new \Exception('Function [asset_' . $name . '] does not exist.');
+                    }
+
+                    $arguments = array_slice(func_get_args(), 1);
+
+                    if (static::hasClosureArgument($arguments)) {
+                        throw new \Exception('Function [asset_' . $name . '] does not accept a closure.');
+                    }
+
                     return call_user_func_array(
                         [app(Asset::class), camel_case($name)],
-                        array_slice(func_get_args(), 1)
+                        $arguments
                     );
                 }, ['is_safe' => ['html']]
             ),
@@ -667,11 +802,12 @@ class StreamsPlugin extends Plugin
             ),
             new TwigFunction(
                 'config',
-                function () {
-                    return call_user_func_array(
-                        [config(), 'get'],
-                        func_get_args()
-                    );
+                function ($key = null, $default = null) {
+                    if (static::isRestrictedConfigKey($key)) {
+                        return $default;
+                    }
+
+                    return static::sanitizeConfigValue(config()->get($key, $default));
                 }
             ),
             new TwigFunction(
@@ -682,10 +818,19 @@ class StreamsPlugin extends Plugin
                         throw new \Exception('Function [config_' . $name . '] does not exist.');
                     }
 
-                    return call_user_func_array(
+                    $arguments = array_slice(func_get_args(), 1);
+                    $key       = $arguments[0] ?? null;
+
+                    if (static::isRestrictedConfigKey($key)) {
+                        return $name === 'has' ? false : ($arguments[1] ?? null);
+                    }
+
+                    $result = call_user_func_array(
                         [config(), $name],
-                        array_slice(func_get_args(), 1)
+                        $arguments
                     );
+
+                    return $name === 'get' ? static::sanitizeConfigValue($result) : $result;
                 }
             ),
             new TwigFunction(
@@ -763,11 +908,12 @@ class StreamsPlugin extends Plugin
             ),
             new TwigFunction(
                 'session',
-                function () {
-                    return call_user_func_array(
-                        [session(), 'get'],
-                        func_get_args()
-                    );
+                function ($key = null, $default = null) {
+                    if (static::isRestrictedSessionKey($key)) {
+                        return $default;
+                    }
+
+                    return session()->get($key, $default);
                 }
             ),
             new TwigFunction(
@@ -787,9 +933,16 @@ class StreamsPlugin extends Plugin
                         throw new \Exception('Function [session_' . $name . '] does not exist.');
                     }
 
+                    $arguments = array_slice(func_get_args(), 1);
+                    $key       = $arguments[0] ?? null;
+
+                    if (static::isRestrictedSessionKey($key)) {
+                        return $name === 'has' ? false : ($arguments[1] ?? null);
+                    }
+
                     return call_user_func_array(
                         [session(), $name],
-                        array_slice(func_get_args(), 1)
+                        $arguments
                     );
                 }
             ),
@@ -880,7 +1033,13 @@ class StreamsPlugin extends Plugin
             new TwigFilter(
                 'markdown',
                 function ($content) {
-                    return (new Markdown())->parse($content);
+                    $markdown = new Markdown();
+
+                    if (method_exists($markdown, 'setSafeMode')) {
+                        $markdown->setSafeMode(true);
+                    }
+
+                    return $markdown->parse($content);
                 },
                 ['is_safe' => ['html']]
             ),

@@ -220,6 +220,10 @@ class Asset
          */
         $file = $this->paths->realPath($file);
 
+        if (!$this->paths->isAllowedPath($file)) {
+            throw new \InvalidArgumentException("Asset [{$file}] is outside allowed asset directories.");
+        }
+
         /*
          * If this is a remote or single existing
          * file then add it normally.
@@ -601,16 +605,28 @@ class Asset
      */
     public function content($collection)
     {
+        if (!isset($this->collections[$collection])) {
+            return '';
+        }
+
         return join(
             "\n\n",
             array_flatten(
                 array_map(
                     function ($asset) {
+                        $files = glob($asset) ?: [];
+
                         return array_map(
                             function ($file) {
+                                if (!$this->paths->isAllowedPath($file)) {
+                                    throw new \InvalidArgumentException(
+                                        "Asset [{$file}] is outside allowed asset directories."
+                                    );
+                                }
+
                                 return file_get_contents($file);
                             },
-                            glob($asset)
+                            $files
                         );
                     },
                     array_keys($this->collections[$collection])
